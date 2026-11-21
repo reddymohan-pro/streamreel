@@ -1,0 +1,32 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: streamreel
+      POSTGRES_PASSWORD: streamreel
+      POSTGRES_DB: streamreel
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U streamreel -d streamreel"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    ports:
+      - "5432:5432"
+
+  web:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://streamreel:streamreel@db:5432/streamreel
+      SECRET_KEY: ${SECRET_KEY:-docker-dev-secret-key-please-change-0123456789}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@streamreel.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+    ports:
+      - "8000:8000"
+
+volumes:
+  pgdata:
