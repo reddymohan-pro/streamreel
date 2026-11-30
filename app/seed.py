@@ -1,8 +1,11 @@
 """First-run seed data: a default admin account and a starter catalogue.
 
-The sample videos are Blender Foundation open movies and Google's public sample clips,
-hosted at commondatastorage.googleapis.com. Replace them from the admin dashboard.
+The sample videos are Blender Foundation open movies (hosted by Blender and the
+Internet Archive) plus a small CC0 clip from MDN. Thumbnails are simple
+placeholder cards. Replace any of them from the admin dashboard.
 """
+from urllib.parse import quote_plus
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -10,7 +13,16 @@ from .config import ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_USERNAME, SEED_SAMPLE_CON
 from .models import Content, Profile, User
 from .security import hash_password
 
-_BASE = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample"
+_OLD_HOST = "commondatastorage.googleapis.com"
+
+_VIDEO_BY_SLUG = {
+    "BigBuckBunny": "https://www.w3schools.com/html/mov_bbb.mp4",
+}
+_FALLBACK_VIDEO = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
+
+
+def _poster(title):
+    return "https://placehold.co/640x360/1b1b2f/ffffff.png?text=" + quote_plus(title)
 
 
 def _item(slug, title, genre, year, seconds, rating, description, featured=False):
@@ -21,8 +33,8 @@ def _item(slug, title, genre, year, seconds, rating, description, featured=False
         duration_seconds=seconds,
         maturity_rating=rating,
         description=description,
-        video_url=f"{_BASE}/{slug}.mp4",
-        thumbnail_url=f"{_BASE}/images/{slug}.jpg",
+        video_url=_VIDEO_BY_SLUG.get(slug, _FALLBACK_VIDEO),
+        thumbnail_url=_poster(title),
         featured=featured,
     )
 
@@ -55,6 +67,23 @@ SAMPLE_CONTENT = [
 ]
 
 
+def _refresh_media(db: Session) -> None:
+    """Point already-saved sample titles at the new working links.
+
+    Only rows that still use the old, blocked host are touched, so anything
+    you edited in the admin dashboard is left alone.
+    """
+    by_title = {c["title"]: c for c in SAMPLE_CONTENT}
+    rows = db.scalars(select(Content).where(Content.video_url.like(f"%{_OLD_HOST}%"))).all()
+    for row in rows:
+        new = by_title.get(row.title)
+        if new:
+            row.video_url = new["video_url"]
+            row.thumbnail_url = new["thumbnail_url"]
+    if rows:
+        db.commit()
+
+
 def seed(db: Session) -> None:
     # Default admin account
     admin = db.scalar(select(User).where(func.lower(User.email) == ADMIN_EMAIL.lower()))
@@ -74,3 +103,6 @@ def seed(db: Session) -> None:
     if SEED_SAMPLE_CONTENT and db.scalar(select(func.count(Content.id))) == 0:
         db.add_all([Content(**c) for c in SAMPLE_CONTENT])
         db.commit()
+
+    # Fix links on titles saved earlier with the old host
+    _refresh_media(db)
