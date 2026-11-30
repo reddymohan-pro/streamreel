@@ -1,8 +1,8 @@
 """First-run seed data: a default admin account and a starter catalogue.
 
-The sample videos are Blender Foundation open movies (hosted by Blender and the
-Internet Archive) plus a small CC0 clip from MDN. Thumbnails are simple
-placeholder cards. Replace any of them from the admin dashboard.
+The sample videos are Blender Foundation open movies (hosted by Blender, W3C and
+the Internet Archive) plus small clips from W3Schools and MDN. Thumbnails are
+simple placeholder cards. Replace any of them from the admin dashboard.
 """
 from urllib.parse import quote_plus
 
@@ -15,10 +15,24 @@ from .security import hash_password
 
 _OLD_HOST = "commondatastorage.googleapis.com"
 
-_VIDEO_BY_SLUG = {
-    "BigBuckBunny": "https://www.w3schools.com/html/mov_bbb.mp4",
-}
+_W3C = "https://media.w3.org/2010/05"
 _FALLBACK_VIDEO = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
+
+# One working clip per title. Titles not listed here use _FALLBACK_VIDEO.
+_VIDEO_BY_SLUG = {
+    "Sintel": f"{_W3C}/sintel/trailer.mp4",
+    "TearsOfSteel": "https://download.blender.org/demo/movies/ToS/tears_of_steel_720p.mov",
+    "BigBuckBunny": "https://www.w3schools.com/html/mov_bbb.mp4",
+    "ElephantsDream": "https://archive.org/download/ElephantsDream/ed_1024_512kb.mp4",
+    "SubaruOutbackOnStreetAndDirt": f"{_W3C}/bunny/movie.mp4",
+    "WeAreGoingOnBullrun": f"{_W3C}/video/movie_300.mp4",
+    "WhatCarCanYouGetForAGrand": f"{_W3C}/bunny/trailer.mp4",
+    "ForBiggerBlazes": _FALLBACK_VIDEO,
+    "ForBiggerEscapes": f"{_W3C}/bunny/trailer.mp4",
+    "ForBiggerFun": f"{_W3C}/video/movie_300.mp4",
+    "ForBiggerJoyrides": f"{_W3C}/bunny/movie.mp4",
+    "ForBiggerMeltdowns": f"{_W3C}/sintel/trailer.mp4",
+}
 
 
 def _poster(title):
@@ -67,6 +81,10 @@ SAMPLE_CONTENT = [
 ]
 
 
+def _by_title():
+    return {c["title"].lower(): c for c in SAMPLE_CONTENT}
+
+
 def _refresh_media(db: Session) -> None:
     """Point already-saved rows at working links.
 
@@ -74,7 +92,7 @@ def _refresh_media(db: Session) -> None:
     whatever its title. Rows you edited in the admin dashboard (and so no longer
     use the old host) are left alone.
     """
-    by_title = {c["title"].lower(): c for c in SAMPLE_CONTENT}
+    by_title = _by_title()
     rows = db.scalars(
         select(Content).where(
             or_(
@@ -90,6 +108,24 @@ def _refresh_media(db: Session) -> None:
         if _OLD_HOST in (row.thumbnail_url or ""):
             row.thumbnail_url = known["thumbnail_url"] if known else _poster(row.title)
     if rows:
+        db.commit()
+
+
+def _upgrade_fallback_videos(db: Session) -> None:
+    """Give each sample title its own clip.
+
+    Rows saved earlier all got the shared fallback video. Only rows still on that
+    fallback are changed, so videos you set in the admin dashboard are kept.
+    """
+    by_title = _by_title()
+    rows = db.scalars(select(Content).where(Content.video_url == _FALLBACK_VIDEO)).all()
+    changed = False
+    for row in rows:
+        known = by_title.get((row.title or "").lower())
+        if known and known["video_url"] != _FALLBACK_VIDEO:
+            row.video_url = known["video_url"]
+            changed = True
+    if changed:
         db.commit()
 
 
@@ -115,3 +151,6 @@ def seed(db: Session) -> None:
 
     # Fix links on rows saved earlier with the old host
     _refresh_media(db)
+
+    # Give titles that are stuck on the shared fallback clip their own video
+    _upgrade_fallback_videos(db)
