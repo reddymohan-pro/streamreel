@@ -6,7 +6,7 @@ placeholder cards. Replace any of them from the admin dashboard.
 """
 from urllib.parse import quote_plus
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .config import ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_USERNAME, SEED_SAMPLE_CONTENT
@@ -68,18 +68,27 @@ SAMPLE_CONTENT = [
 
 
 def _refresh_media(db: Session) -> None:
-    """Point already-saved sample titles at the new working links.
+    """Point already-saved rows at working links.
 
-    Only rows that still use the old, blocked host are touched, so anything
-    you edited in the admin dashboard is left alone.
+    Any row whose video or thumbnail still uses the old, blocked host is fixed,
+    whatever its title. Rows you edited in the admin dashboard (and so no longer
+    use the old host) are left alone.
     """
-    by_title = {c["title"]: c for c in SAMPLE_CONTENT}
-    rows = db.scalars(select(Content).where(Content.video_url.like(f"%{_OLD_HOST}%"))).all()
+    by_title = {c["title"].lower(): c for c in SAMPLE_CONTENT}
+    rows = db.scalars(
+        select(Content).where(
+            or_(
+                Content.video_url.like(f"%{_OLD_HOST}%"),
+                Content.thumbnail_url.like(f"%{_OLD_HOST}%"),
+            )
+        )
+    ).all()
     for row in rows:
-        new = by_title.get(row.title)
-        if new:
-            row.video_url = new["video_url"]
-            row.thumbnail_url = new["thumbnail_url"]
+        known = by_title.get((row.title or "").lower())
+        if _OLD_HOST in (row.video_url or ""):
+            row.video_url = known["video_url"] if known else _FALLBACK_VIDEO
+        if _OLD_HOST in (row.thumbnail_url or ""):
+            row.thumbnail_url = known["thumbnail_url"] if known else _poster(row.title)
     if rows:
         db.commit()
 
@@ -104,5 +113,5 @@ def seed(db: Session) -> None:
         db.add_all([Content(**c) for c in SAMPLE_CONTENT])
         db.commit()
 
-    # Fix links on titles saved earlier with the old host
+    # Fix links on rows saved earlier with the old host
     _refresh_media(db)
