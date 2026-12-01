@@ -45,8 +45,8 @@ _THUMB_BY_SLUG = {
 }
 
 
-def _poster(title):
-    return _PLACEHOLDER_HOST + "640x360/1b1b2f/ffffff.png?text=" + quote_plus(title)
+def _stock(slug):
+    return f"https://picsum.photos/seed/{slug}/640/360"
 
 
 def _item(slug, title, genre, year, seconds, rating, description, featured=False):
@@ -58,7 +58,7 @@ def _item(slug, title, genre, year, seconds, rating, description, featured=False
         maturity_rating=rating,
         description=description,
         video_url=_VIDEO_BY_SLUG.get(slug, _FALLBACK_VIDEO),
-        thumbnail_url=_THUMB_BY_SLUG.get(slug) or _poster(title),
+        thumbnail_url=_THUMB_BY_SLUG.get(slug) or _stock(slug),
         featured=featured,
     )
 
