@@ -2,7 +2,8 @@
 
 The sample videos are Blender Foundation open movies (hosted by Blender, W3C and
 the Internet Archive) plus small clips from W3Schools and MDN. Thumbnails are
-simple placeholder cards. Replace any of them from the admin dashboard.
+real poster frames where one exists, and simple titled placeholder cards for the
+rest. Replace any of them from the admin dashboard.
 """
 from urllib.parse import quote_plus
 
@@ -14,6 +15,7 @@ from .models import Content, Profile, User
 from .security import hash_password
 
 _OLD_HOST = "commondatastorage.googleapis.com"
+_PLACEHOLDER_HOST = "https://placehold.co/"
 
 _W3C = "https://media.w3.org/2010/05"
 _FALLBACK_VIDEO = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
@@ -34,9 +36,17 @@ _VIDEO_BY_SLUG = {
     "ForBiggerMeltdowns": f"{_W3C}/sintel/trailer.mp4",
 }
 
+# Real poster images. Titles not listed here get a titled placeholder card.
+_THUMB_BY_SLUG = {
+    "Sintel": f"{_W3C}/sintel/poster.png",
+    "BigBuckBunny": f"{_W3C}/bunny/poster.png",
+    "ElephantsDream": "https://archive.org/download/ElephantsDream/ElephantsDream.thumbs/ed_1024_000090.jpg",
+    "TearsOfSteel": "https://cdn2.hubspot.net/hubfs/2163521/Demo_zone/tears_of_steel_poster.jpg",
+}
+
 
 def _poster(title):
-    return "https://placehold.co/640x360/1b1b2f/ffffff.png?text=" + quote_plus(title)
+    return _PLACEHOLDER_HOST + "640x360/1b1b2f/ffffff.png?text=" + quote_plus(title)
 
 
 def _item(slug, title, genre, year, seconds, rating, description, featured=False):
@@ -48,7 +58,7 @@ def _item(slug, title, genre, year, seconds, rating, description, featured=False
         maturity_rating=rating,
         description=description,
         video_url=_VIDEO_BY_SLUG.get(slug, _FALLBACK_VIDEO),
-        thumbnail_url=_poster(title),
+        thumbnail_url=_THUMB_BY_SLUG.get(slug) or _poster(title),
         featured=featured,
     )
 
@@ -129,6 +139,26 @@ def _upgrade_fallback_videos(db: Session) -> None:
         db.commit()
 
 
+def _upgrade_thumbnails(db: Session) -> None:
+    """Swap placeholder cards for real posters where we have one.
+
+    Only rows still using a placehold.co card are changed, so thumbnails you set
+    in the admin dashboard are kept.
+    """
+    by_title = _by_title()
+    rows = db.scalars(
+        select(Content).where(Content.thumbnail_url.like(f"{_PLACEHOLDER_HOST}%"))
+    ).all()
+    changed = False
+    for row in rows:
+        known = by_title.get((row.title or "").lower())
+        if known and not known["thumbnail_url"].startswith(_PLACEHOLDER_HOST):
+            row.thumbnail_url = known["thumbnail_url"]
+            changed = True
+    if changed:
+        db.commit()
+
+
 def seed(db: Session) -> None:
     # Default admin account
     admin = db.scalar(select(User).where(func.lower(User.email) == ADMIN_EMAIL.lower()))
@@ -154,3 +184,6 @@ def seed(db: Session) -> None:
 
     # Give titles that are stuck on the shared fallback clip their own video
     _upgrade_fallback_videos(db)
+
+    # Replace placeholder thumbnails with real posters where available
+    _upgrade_thumbnails(db)
